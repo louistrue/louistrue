@@ -83,6 +83,8 @@ a:hover{text-decoration-color:#f14335}
 details{margin:12px 0 0;font-size:13px}summary{cursor:pointer;font-weight:580}details p{margin:6px 0}
 @media(max-width:580px){
  #scene{aspect-ratio:1.31}
+ #viewTools .group button{padding:0 6px}
+ #viewTools .group svg{display:none}
  .extra{display:none}
  header,#viewTools{left:8px;right:8px;font-size:11px}
  header{top:8px}#viewTools{bottom:8px}
@@ -118,8 +120,8 @@ details{margin:12px 0 0;font-size:13px}summary{cursor:pointer;font-weight:580}de
   </div>
  </header>
  <div id="viewTools">
-  <div class="group"><button id="orbit" aria-pressed="true">Orbit</button><button id="cab" aria-pressed="false">Cab</button></div>
-  <label id="lift">Roof lift <input aria-label="Roof lift" type="range" min="0" max="100" value="100"></label>
+  <div class="group"><button id="orbit" aria-pressed="true">Orbit</button><button id="spin" aria-pressed="false" title="Spin the station">Spin</button><button id="cab" aria-pressed="false">Cab</button></div>
+  <label id="lift">Roof lift <input aria-label="Roof lift" type="range" min="0" max="100" value="0"></label>
   <button id="inspect" class="tool" hidden>Inspect station</button>
  </div>
  <button id="picked" title="Clear selection" hidden></button>
@@ -143,7 +145,7 @@ details{margin:12px 0 0;font-size:13px}summary{cursor:pointer;font-weight:580}de
 <p id="story" aria-live="polite"></p>
 <details><summary>Driving guide &amp; keys</summary>
 <p>Tap Drive to accelerate and tap again to coast. Brake stays on until you stop. Land within 2 m of the marker to open the doors. If you miss, stop and tap Reverse. Auto drives the whole line with boarding stops.</p>
-<p>W or ↑ power · S or ↓ or Space brake · C camera · H horn · A auto · P pause · N weather · ← → orbit. Drag the model to look around. Exploring a station pauses your ride. Tap a part in Structure or Materials to read its dimensions. Tap the label to deselect it.</p>
+<p>W or ↑ power · S or ↓ or Space brake · C camera · H horn · A auto · P pause · N weather · ← → orbit. Drag the model to look around. Spin turns the station automatically until you touch it. Exploring a station pauses your ride. Tap a part in Structure or Materials to read its dimensions. Tap the label to deselect it.</p>
 </details>
 </main>
 <script>
@@ -787,6 +789,7 @@ const links=[
  'What if a duct blocked the last train home? I turned that coordination problem into <a href="https://github.com/louistrue/clash-estate">Last Train Home</a> with IFClite and WebGPU. <a href="https://clash-estate.vercel.app/">Play the full game ↗</a>'
 ]
 const stops=['IFClite','IDSedit','IfcLCA','Last Train Home'],tabs=[...document.querySelectorAll('#tabs button')]
+let spinning=false
 let route=trip(),m=route.m,cab=false,mode=0,story=-1,angle=.44,pitch=.46,weather=0,inspecting=false,raf=0,last=0,clock=0,dirty=true,selected=null,zoom=1,hornTime=-2,down=null,seenStep='',resumeInspect=false
 const matColor={Spruce:'#ff893f',Concrete:'#acb9c0',Zinc:'#75a6bf'}
 for(const s of line.stations){
@@ -809,8 +812,9 @@ function camera(){
  let near=inspecting||mode>0||m.step==='ready',show=!near,expand=show?m.expand:0
  const f=expand*expand*(3-2*expand)
  const centre=near?route.interval*m.station:m.x
- let a=angle,b=pitch,ca=Math.abs(Math.cos(a)),sa=Math.abs(Math.sin(a))
- let span=Math.max((34*ca+16*sa)*1.07,((34*sa+16*ca)*Math.sin(b)+10*Math.cos(b))*aspect*(aspect<1.55?1.26:1.1))
+ // Use a fixed turntable radius so the station never zooms in and out as it turns.
+ const a=angle,b=pitch,radius=Math.hypot(34,16)
+ let span=Math.max(radius*1.07,(radius*Math.sin(b)+10*Math.cos(b))*aspect*(aspect<1.55?1.2:1.02))
  let focus=[centre-3.6*f,-2.1*f,2.1-.43*f]
  if(mode===3){focus=[centre-6,-2.3,2];span*=.76}
  if(cab)expand=1
@@ -988,7 +992,9 @@ function panel(){
  $('brake').disabled=!run||m.paused
  press('auto',m.auto);press('brake',m.effort==='brake')
  $('auto').disabled=done
- press('cab',cab);press('orbit',!cab)
+ press('cab',cab);press('orbit',!cab&&!spinning);press('spin',spinning)
+ $('spin').hidden=cab||(!inspecting&&m.step!=='ready')
+ text('spin',spinning?'Stop':'Spin')
  $('lift').hidden=cab||(!inspecting&&run&&Math.abs(m.x-route.interval*m.station)>23)
  $('inspect').hidden=!$('lift').hidden
  button('weather',['sky','moon','snow'][weather],['Day','Night','Snow'][weather])
@@ -1032,10 +1038,12 @@ function frame(time){
     volume.gain.setTargetAtTime(sound&&!m.paused?m.v*.003:0,audio.currentTime,.07)
     motor.frequency.setTargetAtTime(48+12*m.v,audio.currentTime,.06)
  }
+ if(cab||(!inspecting&&m.step!=='ready'))spinning=false
+ if(spinning)angle-=dt*.48
  const s=camera()
- if(active||dirty){paint(s,active||!!down);dirty=false}
+ if(active||spinning||dirty){paint(s,active||spinning||!!down);dirty=false}
  effects(s);panel()
- if(animating()||weather===2||clock-hornTime<.9)raf=requestAnimationFrame(frame)
+ if(spinning||animating()||weather===2||clock-hornTime<.9)raf=requestAnimationFrame(frame)
  else last=0
 }
 function invalidate(){dirty=true;if(!raf)raf=requestAnimationFrame(frame)}
@@ -1050,7 +1058,7 @@ function choose(part){
  invalidate()
 }
 $('picked').onclick=()=>choose(null)
-function resetCamera(){choose(null);angle=.44;pitch=.46;zoom=1;cab=false;invalidate()}
+function resetCamera(){spinning=false;choose(null);angle=.44;pitch=.46;zoom=1;cab=false;invalidate()}
 function leave(){
  if(inspecting){
    inspecting=false;mode=0;m.paused=resumeInspect;resetCamera()
@@ -1058,14 +1066,14 @@ function leave(){
  }
 }
 function inspect(i){
- choose(null)
+ spinning=false;choose(null)
  if(!inspecting)resumeInspect=m.paused
  inspecting=true;cab=false;m.paused=m.step!=='ready'
  mode=i;[angle,pitch,zoom]=[[.44,.46,1],[-.46,.38,1],[.64,.54,1],[.39,.28,1]][i]
  selectStory(i);invalidate()
 }
 function reset(){
- route=trip();m=route.m;mode=0;inspecting=false;resumeInspect=false;seenStep='';range.value=100
+ route=trip();m=route.m;mode=0;inspecting=false;resumeInspect=false;seenStep='';range.value=0
  resetCamera();selectStory(0);hornTime=-3
 }
 function power(){
@@ -1084,22 +1092,44 @@ function pause(){
  else if(m.step!=='ready'&&m.step!=='finished')m.paused=!m.paused
  invalidate()
 }
-function orbit(dx,dy){if(cab)return;angle+=dx;pitch=clamp(pitch+dy,.14,1.32);invalidate()}
+function orbit(dx,dy){
+ if(cab)return
+ // A positive camera azimuth moves the near side left. Follow the finger instead.
+ spinning=false;angle-=dx;pitch=clamp(pitch+dy,.14,1.32);invalidate()
+}
 const actions={
  power,brake(){route.stop();invalidate()},horn,auto(){leave();m.paused=false;route.pilot();invalidate()},
- reset,home:resetCamera,cab(){if(!cab)toggleCab()},orbit(){if(cab)toggleCab();else resetCamera()},
+ reset,home:resetCamera,spin(){spinning=!spinning;invalidate()},cab(){if(!cab)toggleCab()},orbit(){if(cab)toggleCab();else resetCamera()},
  inspect(){inspect(0)},pause,pauseFlag:pause,
  sound(){if(sound){sound=false;button('sound','mute');$('sound').setAttribute('aria-label','Turn sound on')}else{audioOn();chime()}invalidate()},
  weather(){weather=(weather+1)%3;stage.dataset.weather=weather;invalidate()}
 }
 for(const [id,fn] of Object.entries(actions))$(id).onclick=fn
 tabs.forEach((el,i)=>el.onclick=()=>inspect(i))
-range.oninput=invalidate
-canvas.onpointerdown=e=>{if(!cab){down=[e.clientX,e.clientY,e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)}}
-canvas.onlostpointercapture=()=>{down=null;invalidate()}
-canvas.onpointermove=e=>{if(down){orbit((e.clientX-down[0])*.009,(e.clientY-down[1])*.008);down[0]=e.clientX;down[1]=e.clientY}}
+range.oninput=()=>{spinning=false;invalidate()}
+canvas.onpointerdown=e=>{
+ if(cab||down)return
+ spinning=false
+ down={id:e.pointerId,x:e.clientX,y:e.clientY,dragging:false}
+ canvas.setPointerCapture(e.pointerId);invalidate()
+}
+function release(e){
+ if(down&&down.id===e.pointerId){down=null;invalidate()}
+}
+canvas.onpointercancel=canvas.onlostpointercapture=release
+canvas.onpointermove=e=>{
+ if(!down||e.pointerId!==down.id)return
+ const dx=e.clientX-down.x,dy=e.clientY-down.y
+ if(!down.dragging&&Math.hypot(dx,dy)<=4)return
+ down.dragging=true
+ orbit(dx*.009,dy*.008)
+ down.x=e.clientX;down.y=e.clientY
+}
 canvas.onpointerup=e=>{
- if(!down||Math.hypot(e.clientX-down[2],e.clientY-down[3])>5||cab)return
+ if(!down||e.pointerId!==down.id)return
+ const tap=!down.dragging&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=4
+ release(e)
+ if(!tap||cab)return
  const rect=canvas.getBoundingClientRect(),u=(e.clientX-rect.left)/rect.width-.5,v=.5-(e.clientY-rect.top)/rect.height
  if(mode===1||mode===2)choose(pickPart(camera(),u,v,rect.width/rect.height,line.stations[m.station].tile,range.value/100))
 }
@@ -1119,6 +1149,8 @@ document.addEventListener('visibilitychange',()=>{
  }
 })
 new ResizeObserver(resize).observe(canvas)
-selectStory(0);resize();invalidate()
+selectStory(0)
+if(new URLSearchParams(location.search).get('view')==='station')inspect(0)
+resize();invalidate()
 
 </script></body></html>
