@@ -1150,7 +1150,12 @@ document.addEventListener('visibilitychange',()=>{
 })
 new ResizeObserver(resize).observe(canvas)
 selectStory(0)
-if(new URLSearchParams(location.search).get('view')==='station')inspect(0)
+const initialView=new URLSearchParams(location.search).get('view')
+if(initialView==='station')inspect(0)
+if(initialView==='structure'){
+ range.value=100
+ inspect(1)
+}
 resize();invalidate()
 
 </script></body></html>
